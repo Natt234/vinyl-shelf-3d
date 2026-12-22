@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { Disc3, Plus, RotateCcw, Search } from 'lucide-react';
+import { Disc3, Lock, LogOut, Plus, RotateCcw, Search } from 'lucide-react';
 import { ALBUMS, GENRES } from './data/albums';
 import { AlbumGenre, AlbumItem, AlbumTrack, ItunesPreviewData } from './types/album';
 import { fetchItunesPreview } from './utils/itunes';
@@ -9,9 +9,17 @@ import {
   getTrackAudioUrl,
   saveTrackAudio,
 } from './utils/audioStorage';
+import {
+  deleteAlbumFromSupabase,
+  fetchAlbumsFromSupabase,
+  replaceAllAlbumsInSupabase,
+  supabase,
+  upsertAlbumToSupabase,
+} from './lib/supabase';
 import { VinylShelfCanvas } from './components/VinylShelfCanvas';
 import { AlbumDetailPanel } from './components/AlbumDetailPanel';
 import { AlbumFormModal } from './components/AlbumFormModal';
+import { AdminLoginModal } from './components/AdminLoginModal';
 import { MiniPlayerBar } from './components/MiniPlayerBar';
 
 const STORAGE_KEY = 'vinyl-shelf-3d:albums';
@@ -38,6 +46,32 @@ export function App() {
   const [resetSignal, setResetSignal] = useState(0);
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingAlbum, setEditingAlbum] = useState<AlbumItem | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [isLoginOpen, setIsLoginOpen] = useState(false);
+
+  // Sync Supabase auth state (Admin vs public read-only visitor)
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => {
+      setIsAdmin(Boolean(data.session));
+    });
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      setIsAdmin(Boolean(session));
+    });
+
+    return () => {
+      listener.subscription.unsubscribe();
+    };
+  }, []);
+
+  // Load latest public collection from Supabase on mount
+  useEffect(() => {
+    fetchAlbumsFromSupabase().then((remoteAlbums) => {
+      if (remoteAlbums && remoteAlbums.length > 0) {
+        setAlbums(remoteAlbums);
+      }
+    });
+  }, []);
 
   // Persist albums to localStorage
   useEffect(() => {
@@ -55,7 +89,6 @@ export function App() {
   const [isPlaying, setIsPlaying] = useState(false);
   const [activeAudioAlbumId, setActiveAudioAlbumId] = useState<string | null>(null);
   const [activeTrackId, setActiveTrackId] = useState<string | null>(null);
-  const [isShuffle, setIsShuffle] = useState(false);
   const [progress, setProgress] = useState(0);
   const objectUrlRef = useRef<string | null>(null);
 
@@ -145,7 +178,7 @@ export function App() {
     };
   }, [revokeCurrentObjectUrl]);
 
-  // Auto-advance sequentially or randomly when a full track ends
+  // Auto-advance sequentially when a full track ends
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
@@ -157,12 +190,6 @@ export function App() {
           (t) => t.hasLocalAudio || t.audioUrl
         );
         if (album && playable.length > 0) {
-          if (isShuffle && playable.length > 1) {
-            const candidates = playable.filter((t) => t.id !== activeTrackId);
-            const next = candidates[Math.floor(Math.random() * candidates.length)];
-            void playAlbumTrack(album, next);
-            return;
-          }
           const idx = playable.findIndex((t) => t.id === activeTrackId);
           if (idx !== -1 && idx + 1 < playable.length) {
             void playAlbumTrack(album, playable[idx + 1]);
@@ -178,7 +205,7 @@ export function App() {
     return () => {
       audio.removeEventListener('ended', handleEnded);
     };
-  }, [albums, activeAudioAlbumId, activeTrackId, isShuffle, playAlbumTrack]);
+  }, [albums, activeAudioAlbumId, activeTrackId, playAlbumTrack]);
 
   // Fetch iTunes preview metadata whenever a new album is selected
   useEffect(() => {
@@ -279,10 +306,12 @@ export function App() {
   const handleSaveAlbum = useCallback((saved: AlbumItem) => {
     setAlbums((prev) => {
       const exists = prev.some((a) => a.id === saved.id);
-      if (exists) {
-        return prev.map((a) => (a.id === saved.id ? saved : a));
-      }
-      return [...prev, saved];
+      const next = exists
+        ? prev.map((a) => (a.id === saved.id ? saved : a))
+        : [...prev, saved];
+      const sortOrder = next.findIndex((a) => a.id === saved.id);
+      void upsertAlbumToSupabase(saved, sortOrder >= 0 ? sortOrder : next.length);
+      return next;
     });
     setSelectedAlbumId(saved.id);
   }, []);
@@ -294,23 +323,37 @@ export function App() {
       }
       setAlbums((prev) => prev.filter((a) => a.id !== albumId));
       setSelectedAlbumId((prev) => (prev === albumId ? null : prev));
+      void deleteAlbumFromSupabase(albumId);
     },
     [activeAudioAlbumId, stopAudio]
   );
 
   const handlePlayAll = useCallback(
-    (album: AlbumItem, shuffle: boolean) => {
+    (album: AlbumItem) => {
       const playable = (album.tracks ?? []).filter(
         (t) => t.hasLocalAudio || t.audioUrl
       );
       if (playable.length === 0) return;
-      setIsShuffle(shuffle);
-      const first = shuffle
-        ? playable[Math.floor(Math.random() * playable.length)]
-        : playable[0];
-      void playAlbumTrack(album, first);
+      void playAlbumTrack(album, playable[0]);
     },
     [playAlbumTrack]
+  );
+
+  const handleUpdateSpotifyUrl = useCallback(
+    (albumId: string, spotifyUrl: string) => {
+      setAlbums((prev) => {
+        const next = prev.map((a) =>
+          a.id === albumId
+            ? { ...a, spotifyUrl: spotifyUrl.trim() || undefined }
+            : a
+        );
+        const updated = next.find((a) => a.id === albumId);
+        const idx = next.findIndex((a) => a.id === albumId);
+        if (updated) void upsertAlbumToSupabase(updated, idx);
+        return next;
+      });
+    },
+    []
   );
 
   const handleAddTrack = useCallback(
@@ -388,6 +431,7 @@ export function App() {
     stopAudio();
     setAlbums(ALBUMS);
     setSelectedAlbumId(null);
+    void replaceAllAlbumsInSupabase(ALBUMS);
   }, [stopAudio]);
 
   // Keyboard shortcuts (Escape closes panel, Space toggles play/pause)
@@ -483,18 +527,41 @@ export function App() {
             />
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              setEditingAlbum(null);
-              setIsFormOpen(true);
-            }}
-            title="Tambah Vinyl Baru"
-            className="flex items-center gap-1.5 rounded-xl bg-amber-400 px-3 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-amber-300"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Tambah</span>
-          </button>
+          {isAdmin ? (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingAlbum(null);
+                  setIsFormOpen(true);
+                }}
+                title="Tambah Vinyl Baru"
+                className="flex items-center gap-1.5 rounded-xl bg-amber-400 px-3 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-amber-300"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Tambah</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void supabase.auth.signOut()}
+                title="Keluar Admin"
+                className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-zinc-950/75 px-3 py-2 text-xs font-medium text-zinc-300 backdrop-blur-xl transition hover:border-white/25 hover:text-white"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Logout</span>
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setIsLoginOpen(true)}
+              title="Login Admin"
+              aria-label="Login Admin"
+              className="flex items-center justify-center rounded-xl border border-white/10 bg-zinc-950/75 p-2 text-zinc-400 backdrop-blur-xl transition hover:border-amber-400/40 hover:text-amber-300"
+            >
+              <Lock className="h-3.5 w-3.5" />
+            </button>
+          )}
 
           <button
             type="button"
@@ -521,17 +588,17 @@ export function App() {
       {/* Animated Album Detail Drawer */}
       <AlbumDetailPanel
         album={selectedAlbum}
+        isAdmin={isAdmin}
         previewData={previewData}
         isLoadingPreview={isLoadingPreview}
         isPlaying={isSelectedPlaying}
         activeTrackId={activeTrackId}
-        isShuffle={isShuffle}
         progress={selectedAlbum?.id === activeAudioAlbumId ? progress : 0}
         onClose={() => setSelectedAlbumId(null)}
         onTogglePlay={handleTogglePlay}
-        onToggleShuffle={() => setIsShuffle((s) => !s)}
         onPlayTrack={(album, track) => void playAlbumTrack(album, track)}
         onPlayAll={handlePlayAll}
+        onUpdateSpotifyUrl={handleUpdateSpotifyUrl}
         onPrev={() => handleStepAlbum(-1)}
         onNext={() => handleStepAlbum(1)}
         onEdit={(album) => {
@@ -548,7 +615,7 @@ export function App() {
 
       {/* Add / Edit Album Modal */}
       <AlbumFormModal
-        isOpen={isFormOpen}
+        isOpen={isFormOpen && isAdmin}
         editingAlbum={editingAlbum}
         onClose={() => {
           setIsFormOpen(false);
@@ -556,6 +623,13 @@ export function App() {
         }}
         onSave={handleSaveAlbum}
         onResetDefaults={handleResetDefaults}
+      />
+
+      {/* Admin Login Modal */}
+      <AdminLoginModal
+        isOpen={isLoginOpen}
+        onClose={() => setIsLoginOpen(false)}
+        onSuccess={() => setIsAdmin(true)}
       />
 
       {/* Persistent Mini Player when playing */}

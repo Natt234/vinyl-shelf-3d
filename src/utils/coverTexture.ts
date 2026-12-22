@@ -87,6 +87,30 @@ export function createAlbumCoverTexture(album: AlbumItem): THREE.CanvasTexture {
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
+
+  // Overlay custom cover image onto the 3D sleeve texture when available
+  if (album.coverImageUrl) {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      const scale = Math.max(size / img.width, size / img.height);
+      const drawW = img.width * scale;
+      const drawH = img.height * scale;
+      const offsetX = (size - drawW) / 2;
+      const offsetY = (size - drawH) / 2;
+      ctx.clearRect(0, 0, size, size);
+      ctx.drawImage(img, offsetX, offsetY, drawW, drawH);
+
+      // Subtle border frame so the sleeve edge reads nicely in 3D
+      ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(2, 2, size - 4, size - 4);
+
+      texture.needsUpdate = true;
+    };
+    img.src = album.coverImageUrl;
+  }
+
   return texture;
 }
 

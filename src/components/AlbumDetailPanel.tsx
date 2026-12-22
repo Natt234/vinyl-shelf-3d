@@ -10,7 +10,6 @@ import {
   Pencil,
   Play,
   Plus,
-  Shuffle,
   Star,
   Trash2,
   Upload,
@@ -19,19 +18,31 @@ import {
 } from 'lucide-react';
 import { AlbumItem, AlbumTrack, ItunesPreviewData } from '../types/album';
 
+function getSpotifyEmbedUrl(rawUrl: string): string | null {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (!parsed.hostname.includes('spotify.com')) return null;
+    const match = parsed.pathname.match(/\/(track|album|playlist)\/([a-zA-Z0-9]+)/);
+    if (!match) return null;
+    return `https://open.spotify.com/embed/${match[1]}/${match[2]}?utm_source=generator&theme=0`;
+  } catch {
+    return null;
+  }
+}
+
 interface AlbumDetailPanelProps {
   album: AlbumItem | null;
+  isAdmin: boolean;
   previewData: ItunesPreviewData | null;
   isLoadingPreview: boolean;
   isPlaying: boolean;
   activeTrackId: string | null;
-  isShuffle: boolean;
   progress: number;
   onClose: () => void;
   onTogglePlay: () => void;
-  onToggleShuffle: () => void;
   onPlayTrack: (album: AlbumItem, track: AlbumTrack) => void;
-  onPlayAll: (album: AlbumItem, shuffle: boolean) => void;
+  onPlayAll: (album: AlbumItem) => void;
+  onUpdateSpotifyUrl: (albumId: string, spotifyUrl: string) => void;
   onPrev: () => void;
   onNext: () => void;
   onEdit: (album: AlbumItem) => void;
@@ -48,17 +59,17 @@ interface AlbumDetailPanelProps {
 
 export function AlbumDetailPanel({
   album,
+  isAdmin,
   previewData,
   isLoadingPreview,
   isPlaying,
   activeTrackId,
-  isShuffle,
   progress,
   onClose,
   onTogglePlay,
-  onToggleShuffle,
   onPlayTrack,
   onPlayAll,
+  onUpdateSpotifyUrl,
   onPrev,
   onNext,
   onEdit,
@@ -70,6 +81,18 @@ export function AlbumDetailPanel({
   const [newTrackTitle, setNewTrackTitle] = useState('');
   const [newTrackUrl, setNewTrackUrl] = useState('');
   const [newTrackFile, setNewTrackFile] = useState<File | null>(null);
+  const [spotifyInput, setSpotifyInput] = useState('');
+
+  const embedUrl = album?.spotifyUrl ? getSpotifyEmbedUrl(album.spotifyUrl) : null;
+
+  const handleSaveSpotify = (e: FormEvent) => {
+    e.preventDefault();
+    if (!album) return;
+    const trimmed = spotifyInput.trim();
+    if (!trimmed || !getSpotifyEmbedUrl(trimmed)) return;
+    onUpdateSpotifyUrl(album.id, trimmed);
+    setSpotifyInput('');
+  };
 
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0] ?? null;
@@ -113,33 +136,37 @@ export function AlbumDetailPanel({
             </div>
 
             <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => onEdit(album)}
-                aria-label="Edit vinyl"
-                title="Edit vinyl"
-                className="rounded-lg p-1.5 text-zinc-400 transition hover:bg-white/10 hover:text-amber-300"
-              >
-                <Pencil className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (
-                    window.confirm(
-                      `Hapus "${album.title}" dari rak vinyl kamu?`
-                    )
-                  ) {
-                    onDelete(album.id);
-                  }
-                }}
-                aria-label="Hapus vinyl"
-                title="Hapus vinyl"
-                className="rounded-lg p-1.5 text-zinc-400 transition hover:bg-red-500/15 hover:text-red-400"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
-              <span className="mx-1 h-4 w-px bg-white/10" />
+              {isAdmin && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => onEdit(album)}
+                    aria-label="Edit vinyl"
+                    title="Edit vinyl"
+                    className="rounded-lg p-1.5 text-zinc-400 transition hover:bg-white/10 hover:text-amber-300"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          `Hapus "${album.title}" dari rak vinyl kamu?`
+                        )
+                      ) {
+                        onDelete(album.id);
+                      }
+                    }}
+                    aria-label="Hapus vinyl"
+                    title="Hapus vinyl"
+                    className="rounded-lg p-1.5 text-zinc-400 transition hover:bg-red-500/15 hover:text-red-400"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                  <span className="mx-1 h-4 w-px bg-white/10" />
+                </>
+              )}
               <button
                 type="button"
                 onClick={onPrev}
@@ -298,43 +325,15 @@ export function AlbumDetailPanel({
                 </h3>
 
                 {(album.tracks ?? []).length > 0 && (
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => onPlayAll(album, false)}
-                      title="Putar berurutan"
-                      className="flex items-center gap-1 rounded-lg bg-amber-400 px-2 py-1 text-[10px] font-semibold text-zinc-950 transition hover:bg-amber-300"
-                    >
-                      <Play className="h-3 w-3 fill-current" />
-                      Urut
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onPlayAll(album, true)}
-                      title="Putar acak (Shuffle)"
-                      className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-semibold transition ${
-                        isShuffle
-                          ? 'border-amber-400/60 bg-amber-400/15 text-amber-300'
-                          : 'border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10'
-                      }`}
-                    >
-                      <Shuffle className="h-3 w-3" />
-                      Acak
-                    </button>
-                    <button
-                      type="button"
-                      onClick={onToggleShuffle}
-                      title={isShuffle ? 'Matikan acak' : 'Aktifkan acak'}
-                      className={`rounded-lg p-1 transition ${
-                        isShuffle
-                          ? 'text-amber-400'
-                          : 'text-zinc-500 hover:text-zinc-300'
-                      }`}
-                      aria-label="Toggle shuffle"
-                    >
-                      <Shuffle className="h-3 w-3" />
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onPlayAll(album)}
+                    title="Putar berurutan"
+                    className="flex items-center gap-1 rounded-lg bg-amber-400 px-2.5 py-1 text-[10px] font-semibold text-zinc-950 transition hover:bg-amber-300"
+                  >
+                    <Play className="h-3 w-3 fill-current" />
+                    Putar Urut
+                  </button>
                 )}
               </div>
 
@@ -384,28 +383,36 @@ export function AlbumDetailPanel({
                         </button>
 
                         <div className="flex shrink-0 items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => onToggleFavoriteTrack(album.id, track.id)}
-                            aria-label="Jadikan lagu favorit"
-                            className="rounded p-1 transition hover:bg-white/10"
-                          >
-                            <Heart
-                              className={`h-3.5 w-3.5 ${
-                                track.isFavorite
-                                  ? 'fill-rose-500 text-rose-500'
-                                  : 'text-zinc-500 hover:text-rose-400'
-                              }`}
-                            />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onRemoveTrack(album.id, track.id)}
-                            aria-label={`Hapus ${track.title}`}
-                            className="rounded p-1 text-zinc-500 transition hover:bg-white/10 hover:text-red-400"
-                          >
-                            <X className="h-3 w-3" />
-                          </button>
+                          {isAdmin ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => onToggleFavoriteTrack(album.id, track.id)}
+                                aria-label="Jadikan lagu favorit"
+                                className="rounded p-1 transition hover:bg-white/10"
+                              >
+                                <Heart
+                                  className={`h-3.5 w-3.5 ${
+                                    track.isFavorite
+                                      ? 'fill-rose-500 text-rose-500'
+                                      : 'text-zinc-500 hover:text-rose-400'
+                                  }`}
+                                />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onRemoveTrack(album.id, track.id)}
+                                aria-label={`Hapus ${track.title}`}
+                                className="rounded p-1 text-zinc-500 transition hover:bg-white/10 hover:text-red-400"
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
+                            </>
+                          ) : (
+                            track.isFavorite && (
+                              <Heart className="h-3.5 w-3.5 fill-rose-500 text-rose-500" />
+                            )
+                          )}
                         </div>
                       </li>
                     );
@@ -413,56 +420,109 @@ export function AlbumDetailPanel({
                 </ul>
               )}
 
-              {/* Add full song form */}
-              <form
-                onSubmit={handleAddTrack}
-                className="space-y-1.5 rounded-xl border border-white/10 bg-white/[0.02] p-2.5"
-              >
-                <div className="flex gap-1.5">
-                  <input
-                    type="text"
-                    value={newTrackTitle}
-                    onChange={(e) => setNewTrackTitle(e.target.value)}
-                    placeholder="Judul lagu lengkap..."
-                    className="min-w-0 flex-1 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-xs text-white placeholder:text-zinc-500 focus:border-amber-400/60 focus:outline-none"
-                  />
-                  <button
-                    type="submit"
-                    aria-label="Tambah lagu"
-                    className="flex items-center justify-center rounded-lg bg-amber-400 px-2.5 py-1.5 text-zinc-950 transition hover:bg-amber-300"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2 py-1 text-[10px] font-medium text-zinc-300 transition hover:bg-white/10">
-                    <Upload className="h-3 w-3 text-amber-400" />
-                    {newTrackFile ? (
-                      <span className="max-w-[120px] truncate text-amber-300">
-                        {newTrackFile.name}
-                      </span>
-                    ) : (
-                      'Pilih File MP3/WAV'
-                    )}
+              {/* Add full song form (Admin only) */}
+              {isAdmin && (
+                <form
+                  onSubmit={handleAddTrack}
+                  className="space-y-1.5 rounded-xl border border-white/10 bg-white/[0.02] p-2.5"
+                >
+                  <div className="flex gap-1.5">
                     <input
-                      type="file"
-                      accept="audio/*"
-                      onChange={handleFileChange}
-                      className="hidden"
+                      type="text"
+                      value={newTrackTitle}
+                      onChange={(e) => setNewTrackTitle(e.target.value)}
+                      placeholder="Judul lagu lengkap..."
+                      className="min-w-0 flex-1 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-xs text-white placeholder:text-zinc-500 focus:border-amber-400/60 focus:outline-none"
                     />
-                  </label>
+                    <button
+                      type="submit"
+                      aria-label="Tambah lagu"
+                      className="flex items-center justify-center rounded-lg bg-amber-400 px-2.5 py-1.5 text-zinc-950 transition hover:bg-amber-300"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
 
-                  <input
-                    type="url"
-                    value={newTrackUrl}
-                    onChange={(e) => setNewTrackUrl(e.target.value)}
-                    placeholder="Atau URL audio..."
-                    className="min-w-0 flex-1 rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-[10px] text-white placeholder:text-zinc-500 focus:border-amber-400/60 focus:outline-none"
-                  />
-                </div>
-              </form>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2 py-1 text-[10px] font-medium text-zinc-300 transition hover:bg-white/10">
+                      <Upload className="h-3 w-3 text-amber-400" />
+                      {newTrackFile ? (
+                        <span className="max-w-[120px] truncate text-amber-300">
+                          {newTrackFile.name}
+                        </span>
+                      ) : (
+                        'Pilih File MP3/WAV'
+                      )}
+                      <input
+                        type="file"
+                        accept="audio/*"
+                        onChange={handleFileChange}
+                        className="hidden"
+                      />
+                    </label>
+
+                    <input
+                      type="url"
+                      value={newTrackUrl}
+                      onChange={(e) => setNewTrackUrl(e.target.value)}
+                      placeholder="Atau URL audio..."
+                      className="min-w-0 flex-1 rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-[10px] text-white placeholder:text-zinc-500 focus:border-amber-400/60 focus:outline-none"
+                    />
+                  </div>
+                </form>
+              )}
             </div>
+
+            {/* Spotify Embed Preview */}
+            {(embedUrl || isAdmin) && (
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                    Preview Spotify
+                  </h3>
+                  {isAdmin && album.spotifyUrl && (
+                    <button
+                      type="button"
+                      onClick={() => onUpdateSpotifyUrl(album.id, '')}
+                      className="text-[11px] text-zinc-500 transition hover:text-red-400"
+                    >
+                      Hapus
+                    </button>
+                  )}
+                </div>
+
+                {embedUrl && (
+                  <iframe
+                    title={`Spotify preview for ${album.title}`}
+                    src={embedUrl}
+                    width="100%"
+                    height="152"
+                    frameBorder="0"
+                    allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
+                    loading="lazy"
+                    className="rounded-xl"
+                  />
+                )}
+
+                {isAdmin && (
+                  <form onSubmit={handleSaveSpotify} className="flex gap-1.5">
+                    <input
+                      type="url"
+                      value={spotifyInput}
+                      onChange={(e) => setSpotifyInput(e.target.value)}
+                      placeholder="Tempel link lagu/album Spotify..."
+                      className="min-w-0 flex-1 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-xs text-white placeholder:text-zinc-500 focus:border-emerald-400/60 focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition hover:bg-emerald-400"
+                    >
+                      Simpan
+                    </button>
+                  </form>
+                )}
+              </div>
+            )}
 
             {/* Personal liner notes */}
             <div className="space-y-1.5">

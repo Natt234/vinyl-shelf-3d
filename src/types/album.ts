@@ -34,6 +34,7 @@ export interface AlbumItem {
   backgroundColor: string;
   pattern: CoverPattern;
   coverImageUrl?: string;
+  spotifyUrl?: string;
   notes: string;
   itunesQuery: string;
 }
