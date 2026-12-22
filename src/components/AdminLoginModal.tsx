@@ -32,7 +32,7 @@ export function AdminLoginModal({
     setLoading(false);
 
     if (authError) {
-      setError('Email atau password salah.');
+      setError(authError.message || 'Email atau password salah.');
       return;
     }
 

@@ -101,6 +101,45 @@ export function createAlbumCoverTexture(album: AlbumItem): THREE.CanvasTexture {
       ctx.clearRect(0, 0, size, size);
       ctx.drawImage(img, offsetX, offsetY, drawW, drawH);
 
+      // Dark bottom gradient scrim so artist & title remain clearly readable
+      const imgScrim = ctx.createLinearGradient(0, size * 0.5, 0, size);
+      imgScrim.addColorStop(0, 'rgba(0,0,0,0)');
+      imgScrim.addColorStop(0.55, 'rgba(0,0,0,0.55)');
+      imgScrim.addColorStop(1, 'rgba(0,0,0,0.92)');
+      ctx.fillStyle = imgScrim;
+      ctx.fillRect(0, size * 0.5, size, size * 0.5);
+
+      // Subtle top gradient for metadata readability
+      const topScrim = ctx.createLinearGradient(0, 0, 0, size * 0.22);
+      topScrim.addColorStop(0, 'rgba(0,0,0,0.65)');
+      topScrim.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = topScrim;
+      ctx.fillRect(0, 0, size, size * 0.22);
+
+      // Top metadata badge
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.font = '600 16px Inter, system-ui, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(album.genre.toUpperCase(), 32, 46);
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = album.accentColor;
+      ctx.fillText(`${album.year}  •  33⅓ RPM`, size - 32, 46);
+      ctx.textAlign = 'left';
+
+      // Artist & Title
+      ctx.fillStyle = album.secondaryColor;
+      ctx.font = '600 22px Inter, system-ui, sans-serif';
+      ctx.fillText(album.artist.toUpperCase(), 32, size - 78);
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '700 32px Inter, system-ui, sans-serif';
+      const imgTitleLines = wrapText(ctx, album.title, size - 64);
+      const imgStartY = imgTitleLines.length > 1 ? size - 46 : size - 34;
+      imgTitleLines.slice(0, 2).forEach((line, idx) => {
+        ctx.fillText(line, 32, imgStartY + idx * 34);
+      });
+
       // Subtle border frame so the sleeve edge reads nicely in 3D
       ctx.strokeStyle = 'rgba(255,255,255,0.16)';
       ctx.lineWidth = 4;
