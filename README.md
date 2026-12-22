@@ -2,6 +2,8 @@
 
 An interactive 3D vinyl record collection shelf built with **React**, **TypeScript**, **Tailwind CSS**, **Three.js**, and **Motion**.
 
+app: https://vinyl-shelf-3d-pxfl-s6t1j3pcy-natt234.vercel.app/
+
 ![Tech Stack](https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript)
 ![Three.js](https://img.shields.io/badge/Three.js-0.170-000000?style=flat-square&logo=threedotjs)
